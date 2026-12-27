@@ -97,15 +97,19 @@ export const FOCUSING_PAGE_TITLE = "Otter auto-imported focusing sessions transc
 let focusingPageUid: Promise<string> | null = null;
 const getFocusingPageUid = (): Promise<string> => {
   if (!focusingPageUid) {
-    const found = window.roamAlphaAPI.pull("[:block/uid]", [":node/title", FOCUSING_PAGE_TITLE]) as { ":block/uid"?: string } | null;
-    const existing = found && found[":block/uid"];
+    const lookUp = () => {
+      const found = window.roamAlphaAPI.pull("[:block/uid]", [":node/title", FOCUSING_PAGE_TITLE]) as { ":block/uid"?: string } | null;
+      return (found && found[":block/uid"]) || "";
+    };
+    const existing = lookUp();
     if (existing) focusingPageUid = Promise.resolve(existing);
     else {
       const uid = window.roamAlphaAPI.util.generateUID();
       focusingPageUid = window.roamAlphaAPI
         .createPage({ page: { title: FOCUSING_PAGE_TITLE, uid } })
         .then(() => uid)
-        .catch((e) => { focusingPageUid = null; throw e; });
+        // creating can fail because another tab made the page first: then use that page
+        .catch((e) => { const now = lookUp(); if (now) return now; focusingPageUid = null; throw e; });
     }
   }
   return focusingPageUid;
@@ -359,7 +363,7 @@ export const importSpeech = ({
             parentUid = audioNotes_UIDofBlockWhereTransciptsGo
             node = audioNotesNode
           // check if this is in the focusing sessions folder (by name, see FOCUSING_FOLDER_NAME)
-          }else if(String(data.folder.name || "").trim().toLowerCase() == FOCUSING_FOLDER_NAME) {
+          }else if(String(data.folder.name || (data.folder as { folder_name?: string }).folder_name || "").trim().toLowerCase() == FOCUSING_FOLDER_NAME) {
             parent = getFocusingPageUid()
             node = focusingNode
           }
