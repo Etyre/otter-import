@@ -299,7 +299,8 @@ export const importSpeech = ({
 
     const walkingJournalNode = {
       uid: newBlockUid,
-      text: `${roamFormatDate} #[[Walking Journal]]`,
+      // the folder was called "Walking journal" until 2026-12-26; its id (1072467) and block are unchanged
+      text: `${roamFormatDate} #[[Audio Journal]]`,
       children: [{
         text: "[[Automated transcript from otter]]",
         children: [
