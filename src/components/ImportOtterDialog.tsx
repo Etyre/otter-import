@@ -87,6 +87,30 @@ type DialogProps = {
 export const DEFAULT_LABEL = `{title} - {summary} ({created-date})`;
 export const DEFAULT_TEMPLATE = `{start} - {end} - {text}`;
 
+// The "Focusing sessions" Otter folder (added 2026-12-26). Unlike the two older folders it is matched by
+// name, because the folder did not exist yet when this was written so its id was not known, and it goes
+// onto a page that is looked up by title and created on the first import, so no block uid is hardcoded.
+export const FOCUSING_FOLDER_NAME = "focusing sessions";
+export const FOCUSING_PAGE_TITLE = "Otter auto-imported focusing sessions transcripts";
+// One lookup shared by every recording of a run: recordings are imported at the same time, and two of
+// them creating the page at once would fail.
+let focusingPageUid: Promise<string> | null = null;
+const getFocusingPageUid = (): Promise<string> => {
+  if (!focusingPageUid) {
+    const found = window.roamAlphaAPI.pull("[:block/uid]", [":node/title", FOCUSING_PAGE_TITLE]) as { ":block/uid"?: string } | null;
+    const existing = found && found[":block/uid"];
+    if (existing) focusingPageUid = Promise.resolve(existing);
+    else {
+      const uid = window.roamAlphaAPI.util.generateUID();
+      focusingPageUid = window.roamAlphaAPI
+        .createPage({ page: { title: FOCUSING_PAGE_TITLE, uid } })
+        .then(() => uid)
+        .catch((e) => { focusingPageUid = null; throw e; });
+    }
+  }
+  return focusingPageUid;
+};
+
 // This is the core function of this extension. 
 // It grabs the details of a otter recording from the Same Page API.
 export const importSpeech = ({
@@ -305,7 +329,15 @@ export const importSpeech = ({
     ],
     };
 
+    // Same shape as the walking journal template, with its own tag on the date line.
+    const focusingNode = {
+      ...walkingJournalNode,
+      text: `${roamFormatDate} #[[Focusing sessions]]`,
+    };
+
     let node = defaultNode
+    // resolves to the block or page the recording goes under; only the focusing page has to be looked up
+    let parent: Promise<string> | null = null
 
     // This is a dictionary where we store all the otter ids of recordings that haven been imported.
     const ids =
@@ -326,15 +358,19 @@ export const importSpeech = ({
           }else if(data.folder.id == 961073) {
             parentUid = audioNotes_UIDofBlockWhereTransciptsGo
             node = audioNotesNode
+          // check if this is in the focusing sessions folder (by name, see FOCUSING_FOLDER_NAME)
+          }else if(String(data.folder.name || "").trim().toLowerCase() == FOCUSING_FOLDER_NAME) {
+            parent = getFocusingPageUid()
+            node = focusingNode
           }
         }
       }
       //Second, we create a block on the graph.
-      return createBlock({
-        parentUid,
+      return (parent || Promise.resolve(parentUid)).then((uid) => createBlock({
+        parentUid: uid,
         node,
         order,
-      })
+      }))
         //Third, we update the list of otter ids.
         .then(() =>
           extensionAPI.settings.set("ids", { ...ids, [id]: newBlockUid })
